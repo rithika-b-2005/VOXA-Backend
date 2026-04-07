@@ -1,0 +1,509 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id                    String    @id @default(cuid())
+  email                 String    @unique
+  password              String
+  firstName             String?
+  lastName              String?
+  phone                 String?
+  role                  String    @default("USER")
+  isVerified            Boolean   @default(false)
+  isPremium             Boolean   @default(false)
+  stripeCustomerId      String?   @unique
+  stripeSubscriptionId  String?
+  premiumExpiresAt      DateTime?
+
+  // Preferences
+  darkMode              Boolean   @default(true)
+  budgetAlerts          Boolean   @default(true)
+  emailAlerts           Boolean   @default(true)
+  monthlyReports        Boolean   @default(true)
+
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  expenses          Expense[]
+  claims            Claim[]
+  categories        Category[]
+  payments          Payment[]
+  subscriptions     Subscription[]
+  budgets           Budget[]
+  goals             Goal[]
+  debts             Debt[]
+  assets            Asset[]
+  liabilities       Liability[]
+  netWorthSnapshots NetWorthSnapshot[]
+  reminders         Reminder[]
+  userSubscriptions UserSubscription[]
+  savingTips        SavingTip[]
+  recommendations   Recommendation[]
+  taxEstimates      TaxEstimate[]
+
+  @@map("users")
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  color       String?
+  icon        String?
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  expenses    Expense[]
+  budgets     Budget[]
+
+  @@unique([name, userId])
+  @@map("categories")
+}
+
+model Budget {
+  id          String    @id @default(cuid())
+  amount      Decimal                        // Budget limit amount
+  spent       Decimal   @default(0)          // Cached spent amount (updated periodically)
+  period      String    @default("MONTHLY")  // WEEKLY, MONTHLY, YEARLY
+  startDate   DateTime  @default(now())      // When budget period starts
+
+  // Alert thresholds
+  alertAt50   Boolean   @default(true)
+  alertAt80   Boolean   @default(true)
+  alertAt100  Boolean   @default(true)
+
+  // Alert tracking (to avoid duplicate alerts)
+  alert50Sent  Boolean  @default(false)
+  alert80Sent  Boolean  @default(false)
+  alert100Sent Boolean  @default(false)
+
+  categoryId  String?                        // null = overall budget
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, categoryId, period])     // One budget per category per period
+  @@map("budgets")
+}
+
+model Expense {
+  id          String    @id @default(cuid())
+  amount      Decimal
+  currency    String    @default("USD")
+  description String?
+  merchant    String?
+  date        DateTime
+  receiptUrl  String?
+  status      String    @default("PENDING")
+
+  categoryId  String?
+  category    Category? @relation(fields: [categoryId], references: [id])
+
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  vendorId    String?
+  vendor      Vendor?   @relation(fields: [vendorId], references: [id])
+
+  claimId     String?
+  claim       Claim?    @relation(fields: [claimId], references: [id])
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("expenses")
+}
+
+model Claim {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  totalAmount Decimal
+  status      String    @default("DRAFT")
+  submittedAt DateTime?
+
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  expenses    Expense[]
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("claims")
+}
+
+model Vendor {
+  id          String    @id @default(cuid())
+  name        String
+  email       String?   @unique
+  phone       String?
+  address     String?
+  taxId       String?
+  bankAccount String?
+  status      String    @default("ACTIVE")
+
+  expenses    Expense[]
+  invoices    Invoice[]
+  contracts   Contract[]
+  payments    Payment[]
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("vendors")
+}
+
+model Invoice {
+  id        String    @id @default(cuid())
+  number    String    @unique
+  amount    Decimal
+  dueDate   DateTime
+  status    String    @default("PENDING")
+
+  vendorId  String
+  vendor    Vendor    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  payments  Payment[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("invoices")
+}
+
+model Payment {
+  id        String    @id @default(cuid())
+  amount    Decimal
+  method    String
+  reference String?
+  status    String    @default("PENDING")
+  paidAt    DateTime?
+
+  userId    String?
+  user      User?     @relation(fields: [userId], references: [id])
+
+  vendorId  String?
+  vendor    Vendor?   @relation(fields: [vendorId], references: [id])
+
+  invoiceId String?
+  invoice   Invoice?  @relation(fields: [invoiceId], references: [id])
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("payments")
+}
+
+model Contract {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  startDate   DateTime
+  endDate     DateTime?
+  value       Decimal?
+  status      String    @default("ACTIVE")
+  fileUrl     String?
+
+  vendorId    String
+  vendor      Vendor    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("contracts")
+}
+
+model Integration {
+  id         String    @id @default(cuid())
+  name       String
+  type       String
+  config     String?
+  status     String    @default("DISCONNECTED")
+  lastSyncAt DateTime?
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@map("integrations")
+}
+
+model Subscription {
+  id                   String    @id @default(cuid())
+  stripeSubscriptionId String    @unique
+  stripePriceId        String
+  stripeCustomerId     String
+  status               String    @default("active")
+  currentPeriodStart   DateTime
+  currentPeriodEnd     DateTime
+  cancelAtPeriodEnd    Boolean   @default(false)
+
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@map("subscriptions")
+}
+
+// Financial Goals
+model Goal {
+  id            String    @id @default(cuid())
+  name          String
+  description   String?
+  targetAmount  Decimal
+  currentAmount Decimal   @default(0)
+  deadline      DateTime?
+  category      String?   // e.g., "savings", "investment", "purchase", "debt", "emergency"
+  priority      String    @default("medium") // low, medium, high
+  status        String    @default("active") // active, completed, paused, cancelled
+  color         String?
+  icon          String?
+
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  contributions GoalContribution[]
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("goals")
+}
+
+model GoalContribution {
+  id        String   @id @default(cuid())
+  amount    Decimal
+  note      String?
+
+  goalId    String
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@map("goal_contributions")
+}
+
+// Debt Tracking
+model Debt {
+  id              String    @id @default(cuid())
+  name            String
+  type            String    // credit_card, student_loan, mortgage, car_loan, personal_loan, medical, other
+  balance         Decimal
+  interestRate    Decimal
+  minimumPayment  Decimal
+  dueDate         Int?      // Day of month (1-31)
+  lender          String?
+  accountNumber   String?
+  startDate       DateTime?
+  status          String    @default("active") // active, paid_off
+
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  payments        DebtPayment[]
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("debts")
+}
+
+model DebtPayment {
+  id        String   @id @default(cuid())
+  amount    Decimal
+  note      String?
+
+  debtId    String
+  debt      Debt     @relation(fields: [debtId], references: [id], onDelete: Cascade)
+
+  paidAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@map("debt_payments")
+}
+
+// Assets for Net Worth
+model Asset {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   // cash, investment, retirement, property, vehicle, other
+  value       Decimal
+  description String?
+  institution String?  // Bank name, brokerage, etc.
+
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("assets")
+}
+
+// Liabilities for Net Worth
+model Liability {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   // mortgage, car_loan, student_loan, credit_card, personal_loan, other
+  amount      Decimal
+  description String?
+  institution String?
+
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("liabilities")
+}
+
+// Net Worth History Snapshots
+model NetWorthSnapshot {
+  id              String   @id @default(cuid())
+  totalAssets     Decimal
+  totalLiabilities Decimal
+  netWorth        Decimal
+
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime @default(now())
+
+  @@map("net_worth_snapshots")
+}
+
+// Bill Reminders
+model Reminder {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  amount      Decimal?
+  dueDate     DateTime
+  frequency   String    @default("once") // once, weekly, biweekly, monthly, quarterly, yearly
+  category    String?
+  isPaid      Boolean   @default(false)
+  paidAt      DateTime?
+  isRecurring Boolean   @default(false)
+
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("reminders")
+}
+
+// User Subscriptions (services they pay for)
+model UserSubscription {
+  id            String    @id @default(cuid())
+  name          String
+  description   String?
+  amount        Decimal
+  frequency     String    @default("monthly") // weekly, monthly, quarterly, yearly
+  category      String?   // streaming, software, fitness, news, other
+  nextBillingDate DateTime
+  website       String?
+  logo          String?
+  status        String    @default("active") // active, paused, cancelled
+  cancelledAt   DateTime?
+
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("user_subscriptions")
+}
+
+// Saving Tips (can be system-generated or user-created)
+model SavingTip {
+  id              String   @id @default(cuid())
+  title           String
+  description     String
+  potentialSaving Decimal?
+  difficulty      String   @default("medium") // easy, medium, hard
+  category        String
+  priority        String   @default("medium") // low, medium, high
+  actionSteps     String?  // JSON array of steps
+  isApplied       Boolean  @default(false)
+  isDismissed     Boolean  @default(false)
+  isSystemTip     Boolean  @default(true) // false for user-created tips
+
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("saving_tips")
+}
+
+// Content Recommendations
+model Recommendation {
+  id             String   @id @default(cuid())
+  title          String
+  description    String
+  type           String   // article, video, podcast, course
+  category       String
+  readTime       String?
+  url            String
+  author         String?
+  relevanceScore Int      @default(50)
+  tags           String?  // JSON array
+  isSaved        Boolean  @default(false)
+  isCompleted    Boolean  @default(false)
+
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("recommendations")
+}
+
+// Tax Estimates
+model TaxEstimate {
+  id              String   @id @default(cuid())
+  name            String
+  income          Decimal
+  filingStatus    String   // single, married, headOfHousehold
+  deductionType   String   // standard, itemized
+  totalDeductions Decimal
+  taxableIncome   Decimal
+  federalTax      Decimal
+  stateTax        Decimal
+  ficaTax         Decimal
+  totalTax        Decimal
+  takeHomePay     Decimal
+  effectiveRate   Decimal
+  marginalRate    Decimal
+
+  // Store full calculation as JSON for reference
+  calculationData String?
+
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("tax_estimates")
+}
